@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: postgres_db
+    environment:
+      POSTGRES_DB: generated_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432" # Expose for local access/tools, backend connects internally via service name
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d generated_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: backend_app
+    ports:
+      - "5000:5000"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/generated_db # Connect to 'db' service
+      JWT_SECRET: your_jwt_secret_key_replace_me # IMPORTANT: Change this to a strong, random key in production
+      PORT: 5000
+    depends_on:
+      db:
+        condition: service_healthy # Ensure DB is ready before starting backend
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend_app
+    ports:
+      - "3000:80" # Map container port 80 (Nginx) to host port 3000
+    environment:
+      # VITE_API_BASE_URL is used by the frontend to know where to send API requests.
+      # When served by Nginx, Nginx will proxy /api to the backend service.
+      # So, the frontend should make requests to /api directly.
+      VITE_API_BASE_URL: /api
+    depends_on:
+      backend:
+        condition: service_started # Frontend can start even if backend isn't fully ready, but good to wait.
+
+volumes:
+  postgres_data:
